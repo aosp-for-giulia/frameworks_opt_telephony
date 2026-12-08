@@ -5562,6 +5562,24 @@ public class DataNetworkControllerTest extends TelephonyTest {
     }
 
     @Test
+    public void testReleaseImsRequestOnNonPreferredPhone() throws Exception {
+        doReturn(1).when(mPhoneSwitcher).getPreferredDataPhoneId();
+        TelephonyNetworkRequest request = createNetworkRequest(
+                NetworkCapabilities.NET_CAPABILITY_IMS);
+        mDataNetworkControllerUT.addNetworkRequest(request);
+        processAllMessages();
+        verifyConnectedNetworkHasCapabilities(NetworkCapabilities.NET_CAPABILITY_IMS);
+
+        mDataNetworkControllerUT.removeNetworkRequest(request);
+        processAllMessages();
+
+        List<DataNetwork> dataNetworks = getDataNetworks();
+        assertThat(dataNetworks).hasSize(1);
+        assertThat(dataNetworks.get(0).getAttachedNetworkRequestList()).isEmpty();
+        assertThat(dataNetworks.get(0).isConnected()).isTrue();
+    }
+
+    @Test
     public void testTempDdsSwitchTearDown() throws Exception {
         TelephonyNetworkRequest request = createNetworkRequest(
                 NetworkCapabilities.NET_CAPABILITY_INTERNET);
@@ -5571,8 +5589,8 @@ public class DataNetworkControllerTest extends TelephonyTest {
         // this slot is 0, modem preferred on slot 1
         doReturn(1).when(mPhoneSwitcher).getPreferredDataPhoneId();
 
-        // Simulate telephony network factory remove request due to switch.
-        mDataNetworkControllerUT.removeNetworkRequest(request);
+        // The telephony network provider moves the request to the preferred phone.
+        mDataNetworkControllerUT.removeNetworkRequest(request, true /* isRoutingChange */);
         processAllMessages();
 
         // Data should be torn down on this non-preferred sub.

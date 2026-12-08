@@ -1422,7 +1422,7 @@ public class DataNetwork extends StateMachine {
                 }
                 case EVENT_DETACH_NETWORK_REQUEST: {
                     onDetachNetworkRequest((TelephonyNetworkRequest) msg.obj,
-                            msg.arg1 != 0 /* shouldRetry */);
+                            msg.arg1 != 0 /* shouldRetry */, msg.arg2 != 0 /* isRoutingChange */);
                     updateNetworkScore();
                     break;
                 }
@@ -2181,9 +2181,10 @@ public class DataNetwork extends StateMachine {
      *
      * @param networkRequest Network request to detach.
      * @param shouldRetry {@code true} if the detached network request should be retried.
+     * @param isRoutingChange Whether the provider changed where the request applies.
      */
     private void onDetachNetworkRequest(@NonNull TelephonyNetworkRequest networkRequest,
-            boolean shouldRetry) {
+            boolean shouldRetry, boolean isRoutingChange) {
         mAttachedNetworkRequestList.remove(networkRequest);
         // Check if the network request still belongs to this network, because
         // during data switch, the network request can be attached to other network
@@ -2200,13 +2201,13 @@ public class DataNetwork extends StateMachine {
             }
         }
 
-        if (mAttachedNetworkRequestList.isEmpty()) {
-            log("All network requests are detached.");
+        if (!mAttachedNetworkRequestList.isEmpty()) {
+            return;
+        }
 
-            // If there is no network request attached, and we are not preferred data phone, then
-            // this detach is likely due to temp DDS switch. We should tear down the network when
-            // all requests are detached so the other network on preferred data sub can be
-            // established properly.
+        log("All network requests are detached.");
+        if (isRoutingChange) {
+            // Free the old data connection so the preferred data phone can establish its network.
             int preferredDataPhoneId = PhoneSwitcher.getInstance().getPreferredDataPhoneId();
             if (preferredDataPhoneId != SubscriptionManager.INVALID_PHONE_INDEX
                     && preferredDataPhoneId != mPhone.getPhoneId()) {
@@ -2216,19 +2217,30 @@ public class DataNetwork extends StateMachine {
     }
 
     /**
-     * Detach the network request from this data network. Note that this will not tear down the
-     * network.
+     * Detach the network request and leave cleanup to ConnectivityService.
      *
      * @param networkRequest Network request to detach.
      * @param shouldRetry {@code true} if the detached network request should be retried.
      */
     public void detachNetworkRequest(@NonNull TelephonyNetworkRequest networkRequest,
             boolean shouldRetry) {
+        detachNetworkRequest(networkRequest, shouldRetry, false /* isRoutingChange */);
+    }
+
+    /**
+     * Detach the network request, allowing early teardown after a change in its phone assignment.
+     *
+     * @param networkRequest Network request to detach.
+     * @param shouldRetry {@code true} if the detached network request should be retried.
+     * @param isRoutingChange Whether the provider changed where the request applies.
+     */
+    void detachNetworkRequest(@NonNull TelephonyNetworkRequest networkRequest,
+            boolean shouldRetry, boolean isRoutingChange) {
         if (getCurrentState() == null || isDisconnected()) {
             return;
         }
-        sendMessage(obtainMessage(EVENT_DETACH_NETWORK_REQUEST, shouldRetry ? 1 : 0, 0,
-                networkRequest));
+        sendMessage(obtainMessage(EVENT_DETACH_NETWORK_REQUEST, shouldRetry ? 1 : 0,
+                isRoutingChange ? 1 : 0, networkRequest));
     }
 
     /**

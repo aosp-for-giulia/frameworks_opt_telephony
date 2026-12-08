@@ -220,7 +220,7 @@ public class TelephonyNetworkProvider extends NetworkProvider implements Network
 
                 if (oldPhoneId != SubscriptionManager.INVALID_PHONE_INDEX) {
                     PhoneFactory.getPhone(oldPhoneId).getDataNetworkController()
-                            .removeNetworkRequest(request);
+                            .removeNetworkRequest(request, true /* isRoutingChange */);
                 }
 
                 if (newPhoneId != SubscriptionManager.INVALID_PHONE_INDEX) {

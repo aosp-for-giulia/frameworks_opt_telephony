@@ -1169,7 +1169,8 @@ public class DataNetworkController extends Handler {
                 onReevaluateExistingDataNetworks(reason);
                 break;
             case EVENT_REMOVE_NETWORK_REQUEST:
-                onRemoveNetworkRequest((TelephonyNetworkRequest) msg.obj);
+                onRemoveNetworkRequest((TelephonyNetworkRequest) msg.obj,
+                        msg.arg1 != 0 /* isRoutingChange */);
                 break;
             case EVENT_VOICE_CALL_ENDED:
                 // In some cases we need to tear down network after call ends. For example, when
@@ -2647,10 +2648,23 @@ public class DataNetworkController extends Handler {
      * @param networkRequest Network request
      */
     public void removeNetworkRequest(@NonNull TelephonyNetworkRequest networkRequest) {
-        sendMessage(obtainMessage(EVENT_REMOVE_NETWORK_REQUEST, networkRequest));
+        removeNetworkRequest(networkRequest, false /* isRoutingChange */);
     }
 
-    private void onRemoveNetworkRequest(@NonNull TelephonyNetworkRequest request) {
+    /**
+     * Remove a network request, allowing early teardown if the request's phone assignment changed.
+     *
+     * @param networkRequest Network request
+     * @param isRoutingChange Whether the provider changed where the request applies.
+     */
+    void removeNetworkRequest(@NonNull TelephonyNetworkRequest networkRequest,
+            boolean isRoutingChange) {
+        sendMessage(obtainMessage(EVENT_REMOVE_NETWORK_REQUEST, isRoutingChange ? 1 : 0, 0,
+                networkRequest));
+    }
+
+    private void onRemoveNetworkRequest(@NonNull TelephonyNetworkRequest request,
+            boolean isRoutingChange) {
         if (!mAllNetworkRequestList.remove(request)) {
             loge("onRemoveNetworkRequest: Network request does not exist. " + request);
             return;
@@ -2664,7 +2678,7 @@ public class DataNetworkController extends Handler {
 
         if (request.getAttachedNetwork() != null) {
             request.getAttachedNetwork().detachNetworkRequest(
-                    request, false /* shouldRetry */);
+                    request, false /* shouldRetry */, isRoutingChange);
         }
 
         request.setState(TelephonyNetworkRequest.REQUEST_STATE_UNSATISFIED);

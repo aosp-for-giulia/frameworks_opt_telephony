@@ -19,7 +19,9 @@ package com.android.internal.telephony.data;
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
@@ -195,16 +197,22 @@ public class TelephonyNetworkProviderTest extends TelephonyTest {
      *
      * @param phoneId The id of the phone that the request is supposed to send
      * @param request The network request
+     * @param isRoutingChange Whether the request was reassigned to another phone
      */
-    private void verifyRequestReleasedOnPhone(int phoneId, @NonNull NetworkRequest request) {
+    private void verifyRequestReleasedOnPhone(int phoneId, @NonNull NetworkRequest request,
+            boolean isRoutingChange) {
         ArgumentCaptor<TelephonyNetworkRequest> requestCaptor =
                 ArgumentCaptor.forClass(TelephonyNetworkRequest.class);
 
         for (Phone phone : PhoneFactory.getPhones()) {
             if (phone.getPhoneId() == phoneId) {
-                verify(phone.getDataNetworkController(), times(1)
-                        .description("Did not remove on phone " + phoneId))
-                        .removeNetworkRequest(requestCaptor.capture());
+                DataNetworkController controller = verify(phone.getDataNetworkController(),
+                        times(1).description("Did not remove on phone " + phoneId));
+                if (isRoutingChange) {
+                    controller.removeNetworkRequest(requestCaptor.capture(), eq(true));
+                } else {
+                    controller.removeNetworkRequest(requestCaptor.capture());
+                }
                 assertThat(requestCaptor.getValue().getNativeNetworkRequest()).isEqualTo(request);
             } else {
                 verifyNoRequestReleasedOnPhone(phone.getPhoneId());
@@ -229,9 +237,14 @@ public class TelephonyNetworkProviderTest extends TelephonyTest {
      * @param phoneId The phone id
      */
     private void verifyNoRequestReleasedOnPhone(int phoneId) {
-        verify(PhoneFactory.getPhone(phoneId).getDataNetworkController(), never()
+        DataNetworkController controller =
+                PhoneFactory.getPhone(phoneId).getDataNetworkController();
+        verify(controller, never()
                 .description("Should not release on phone " + phoneId))
                 .removeNetworkRequest(any(TelephonyNetworkRequest.class));
+        verify(controller, never()
+                .description("Should not move from phone " + phoneId))
+                .removeNetworkRequest(any(TelephonyNetworkRequest.class), anyBoolean());
     }
 
     @Before
@@ -320,7 +333,7 @@ public class TelephonyNetworkProviderTest extends TelephonyTest {
         // Now release the network request.
         mTelephonyNetworkProvider.onNetworkUnneeded(request);
         // Should release on phone 0
-        verifyRequestReleasedOnPhone(0, request);
+        verifyRequestReleasedOnPhone(0, request, false /* isRoutingChange */);
         resetInvocations();
 
         // Release the same request again should not result in another remove
@@ -387,14 +400,14 @@ public class TelephonyNetworkProviderTest extends TelephonyTest {
         // Now switch from phone 0 to phone 1
         setPreferredDataPhone(1);
         mPhoneSwitcherCallback.onPreferredDataPhoneIdChanged(1);
-        verifyRequestReleasedOnPhone(0, request);
+        verifyRequestReleasedOnPhone(0, request, true /* isRoutingChange */);
         verifyRequestSentOnPhone(1, request);
         resetInvocations();
 
         // Now switch back to phone 0
         setPreferredDataPhone(0);
         mPhoneSwitcherCallback.onPreferredDataPhoneIdChanged(0);
-        verifyRequestReleasedOnPhone(1, request);
+        verifyRequestReleasedOnPhone(1, request, true /* isRoutingChange */);
         verifyRequestSentOnPhone(0, request);
     }
 
